@@ -21,6 +21,7 @@
   }
   header h1 { font-size: 18px; margin: 0; }
   header a { color: var(--muted); font-size: 14px; }
+  header nav { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: flex-end; }
   main { max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; }
   .panel {
     background: var(--panel); border: 1px solid var(--border);
@@ -28,7 +29,7 @@
   }
   .intro { color: var(--muted); margin: 0 0 20px; }
   label { display: block; font-weight: 600; margin: 16px 0 6px; }
-  label:first-child { margin-top: 0; }
+  label:first-child, #token-box.hidden + label { margin-top: 0; }
   .hint { color: var(--muted); font-size: 14px; font-weight: 400; }
   input {
     width: 100%; padding: 10px 12px; font-size: 16px; color: var(--text);
@@ -61,7 +62,11 @@
 <body>
 <header>
   <h1>Website → Knowledge File</h1>
-  <a href="/playground/">Playground</a>
+  <nav>
+    <span id="signed-in" class="muted hidden"></span>
+    <a href="/playground/">Playground</a>
+    <a id="logout" class="hidden" href="/logout">Log out</a>
+  </nav>
 </header>
 <main>
   <p class="intro">
@@ -71,11 +76,13 @@
   </p>
 
   <form id="form" class="panel">
+    <div id="token-box">
     <label for="token">API token <span class="hint">(from Railway → Variables → CRAWL4AI_API_TOKEN)</span></label>
     <input id="token" type="password" autocomplete="off" required>
     <div class="remember">
       <label class="check"><input id="remember" type="checkbox" checked> Remember on this computer</label>
       <button id="forget" class="link hidden" type="button">Forget saved token</button>
+    </div>
     </div>
 
     <label for="url">Website address</label>
@@ -151,12 +158,13 @@
     const token = $('token').value.trim();
     const res = await fetch(path, {
       ...opts,
-      headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + token },
+      // Signed in: the session cookie authenticates; no token needed.
+      headers: { ...(opts.headers || {}), ...(token ? { Authorization: 'Bearer ' + token } : {}) },
     });
     if (!res.ok) {
       let msg = res.statusText;
       try { msg = (await res.json()).detail || msg; } catch {}
-      if (res.status === 401) msg = 'The API token is wrong or missing.';
+      if (res.status === 401) msg = signedIn ? 'Your sign-in has expired. Reload the page to sign in again.' : 'The API token is wrong or missing.';
       throw new Error(msg);
     }
     return res;
@@ -165,7 +173,7 @@
   $('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('form-error').classList.add('hidden');
-    rememberToken();
+    if (!signedIn) rememberToken();
     $('start').disabled = true;
     try {
       const res = await api('/site-export', {
@@ -248,8 +256,25 @@
   }
 
   // Pick up a running or finished export after a page refresh.
+  let signedIn = false;
   const savedJob = store.get(JOB_KEY);
-  if (savedJob && $('token').value) poll(savedJob);
+
+  // With the sign-in page enabled, a session replaces the API token here.
+  fetch('/auth/session', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : {}))
+    .catch(() => ({}))
+    .then((s) => {
+      signedIn = !!s.signed_in;
+      if (signedIn) {
+        $('token-box').classList.add('hidden');
+        $('token').required = false;
+        $('token').value = '';
+        $('signed-in').textContent = 'Signed in as ' + s.user;
+        $('signed-in').classList.remove('hidden');
+        $('logout').classList.remove('hidden');
+      }
+      if (savedJob && (signedIn || $('token').value)) poll(savedJob);
+    });
 </script>
 </body>
 </html>

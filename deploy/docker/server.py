@@ -343,7 +343,16 @@ if ASSETS_DIR.exists():
 
 @app.get("/")
 async def root():
-    return RedirectResponse("/playground")
+    # CRAWL4AI_HOME_PATH picks the landing page (e.g. /knowledge/); only a
+    # same-site path is honoured.
+    from login import safe_next
+    home = safe_next(os.environ.get("CRAWL4AI_HOME_PATH", "/playground"))
+    return RedirectResponse(home)
+
+
+# Optional single-user sign-in for the UI (off unless CRAWL4AI_LOGIN_* is set).
+from login import init_login_router
+app.include_router(init_login_router())
 
 
 # Pre-0.9 docs pointed at /monitor for the dashboard UI, which now lives at
@@ -456,8 +465,11 @@ app.add_middleware(
     # Exact paths only: "/monitor" reaches the redirect above, while every
     # "/monitor/*" API route (incl. /monitor/ws and the admin actions) keeps
     # requiring a credential.
-    public_paths={HEALTH_PATH, "/token", "/", "/monitor"},
+    public_paths={HEALTH_PATH, "/token", "/", "/monitor", "/login", "/logout", "/auth/session"},
     public_prefixes=_UI_PREFIXES,
+    # With the UI login configured these pages need a signed-in session
+    # (static assets such as the logo stay public for the sign-in page).
+    login_prefixes=("/dashboard", "/playground", "/knowledge"),
 )
 
 # ── request body-size limit (DoS) ─────────────────────────────────────
